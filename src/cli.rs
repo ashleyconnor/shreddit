@@ -18,7 +18,32 @@ fn parse_relative(input: &str) -> Result<Zoned, String> {
     Ok(datetime)
 }
 
-#[derive(Parser)]
+/// A string that never prints its contents, so it is safe to log (e.g. inside a
+/// `#[derive(Debug)]` struct). Use [`Secret::expose`] to get the real value.
+#[derive(Clone)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::str::FromStr for Secret {
+    type Err = std::convert::Infallible;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(Self(s.to_owned()))
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+#[derive(Debug, Parser)]
 #[clap(author, version, about)]
 pub struct Config {
     /// Your Reddit username.
@@ -27,17 +52,17 @@ pub struct Config {
 
     /// Your Reddit password.
     #[clap(short, long, env = "SHREDDIT_PASSWORD", allow_hyphen_values = true)]
-    pub password: String,
+    pub password: Secret,
 
     /// To create client credentials, you need to navigate to `https://www.reddit.com/prefs/apps/`,
     /// click `create another app...` and fill out the form. Select the `script` type,
     /// and set `redirect uri` as `http://localhost:8080`.
     #[clap(long, env = "SHREDDIT_CLIENT_ID", allow_hyphen_values = true)]
-    pub client_id: String,
+    pub client_id: Secret,
 
     /// The client secret from when you created client credentials.
     #[clap(long, env = "SHREDDIT_CLIENT_SECRET", allow_hyphen_values = true)]
-    pub client_secret: String,
+    pub client_secret: Secret,
 
     /// If set, shreddit will not modify or delete anything. It will simply log what it would do
     /// if not in dry run mode. This allows you to preview the plan of action before executing.
@@ -100,32 +125,6 @@ pub struct Config {
         conflicts_with = "skip_subreddits"
     )]
     pub only_subreddits: Option<SubredditSet>,
-}
-
-/// Manual `Debug` so the config can be logged without leaking secrets.
-impl std::fmt::Debug for Config {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        const REDACTED: &str = "<redacted>";
-        f.debug_struct("Config")
-            .field("username", &self.username)
-            .field("password", &REDACTED)
-            .field("client_id", &REDACTED)
-            .field("client_secret", &REDACTED)
-            .field("dry_run", &self.dry_run)
-            .field("thing_types", &self.thing_types)
-            .field("before", &self.before)
-            .field("after", &self.after)
-            .field("max_score", &self.max_score)
-            .field("replacement_comment", &self.replacement_comment)
-            .field("user_agent", &self.user_agent)
-            .field("gdpr_export_dir", &self.gdpr_export_dir)
-            .field("edit_only", &self.edit_only)
-            .field("skip_subreddits", &self.skip_subreddits)
-            .field("skip_comment_ids", &self.skip_comment_ids)
-            .field("skip_post_ids", &self.skip_post_ids)
-            .field("only_subreddits", &self.only_subreddits)
-            .finish()
-    }
 }
 
 impl Config {

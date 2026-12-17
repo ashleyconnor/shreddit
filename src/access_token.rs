@@ -8,13 +8,13 @@ pub async fn new_access_token(args: &Config, client: &Client) -> Result<String, 
     let params = HashMap::from([
         ("grant_type", "password"),
         ("username", &args.username),
-        ("password", &args.password),
+        ("password", args.password.expose()),
     ]);
 
     let res: AccessTokenResponse = client
         .post("https://www.reddit.com/api/v1/access_token")
         .form(&params)
-        .basic_auth(&args.client_id, Some(&args.client_secret))
+        .basic_auth(args.client_id.expose(), Some(args.client_secret.expose()))
         .header("User-Agent", args.user_agent.clone())
         .send()
         .await
