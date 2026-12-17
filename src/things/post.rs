@@ -5,8 +5,8 @@ use crate::{
 };
 use async_stream::stream;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use futures_core::Stream;
+use jiff::{Timestamp, Zoned, tz::TimeZone};
 use reqwest::{Client, header::HeaderMap};
 use serde::Deserialize;
 use serde_json::Value;
@@ -46,7 +46,7 @@ enum Source {
     // GDPR cols
     // id,permalink,date,ip,subreddit,gildings,title,url,body
     Gdpr {
-        date: DateTime<Utc>,
+        date: Zoned,
         subreddit: String,
     },
 }
@@ -61,12 +61,12 @@ impl Gdpr for Post {
 
 impl Post {
     /// The Reddit API uses floats for timestamps, which can't be deserialized to [`DateTime`]s. This converts the float to a datetime.
-    pub fn created(&self) -> DateTime<Utc> {
+    pub fn created(&self) -> Zoned {
         match &self.source {
-            Source::Api { created_utc, .. } => {
-                DateTime::from_timestamp(*created_utc as i64, 0).unwrap()
-            }
-            Source::Gdpr { date, .. } => *date,
+            Source::Api { created_utc, .. } => Timestamp::from_second(*created_utc as i64)
+                .unwrap()
+                .to_zoned(TimeZone::UTC),
+            Source::Gdpr { date, .. } => date.clone(),
         }
     }
 
@@ -75,46 +75,48 @@ impl Post {
     }
 
     fn should_skip(&self, config: &Config) -> bool {
-        if let Some(skip_post_ids) = &config.skip_post_ids {
-            if skip_post_ids.contains(&self.id) {
-                debug!("Skipping due to `skip_post_ids` filter");
-                return true;
-            }
-        }
-        if let Some(skip_subreddits) = &config.skip_subreddits {
-            if skip_subreddits.contains(&self.subreddit) {
-                debug!("Skipping due to `skip_subreddits` filter");
-                return true;
-            }
+        if let Some(skip_post_ids) = &config.skip_post_ids
+            && skip_post_ids.contains(&self.id)
+        {
+            debug!("Skipping due to `skip_post_ids` filter");
+            return true;
         }
 
-        if let Some(before) = config.before {
-            if self.created() >= before {
-                debug!("Skipping due to `before` filter ({before})");
-                return true;
-            }
+        if let Some(skip_subreddits) = &config.skip_subreddits
+            && skip_subreddits.contains(&self.subreddit)
+        {
+            debug!("Skipping due to `skip_subreddits` filter");
+            return true;
         }
-        if let Some(only_subreddits) = &config.only_subreddits {
-            if !only_subreddits.contains(&self.subreddit) {
-                debug!("Skipping due to `only_subreddits` filter");
-                return true;
-            }
+
+        if let Some(before) = &config.before
+            && self.created().duration_since(before).as_secs() >= 0
+        {
+            debug!("Skipping due to `before` filter ({before})");
+            return true;
+        }
+
+        if let Some(only_subreddits) = &config.only_subreddits
+            && !only_subreddits.contains(&self.subreddit)
+        {
+            debug!("Skipping due to `only_subreddits` filter");
+            return true;
         }
 
         match &self.source {
             Source::Api { score, .. } => {
-                if let Some(max_score) = config.max_score {
-                    if *score > max_score {
-                        debug!("Skipping due to `max_score` filter ({max_score})");
-                        return true;
-                    }
+                if let Some(max_score) = config.max_score
+                    && *score > max_score
+                {
+                    debug!("Skipping due to `max_score` filter ({max_score})");
+                    return true;
                 }
 
-                if let Some(after) = config.after {
-                    if self.created() <= after {
-                        debug!("Skipping due to `after` filter ({after})");
-                        return true;
-                    }
+                if let Some(after) = &config.after
+                    && self.created().duration_since(after).as_secs() <= 0
+                {
+                    debug!("Skipping due to `after` filter ({after})");
+                    return true;
                 }
             }
             Source::Gdpr { .. } => {
@@ -123,18 +125,18 @@ impl Post {
                     return true;
                 }
 
-                if let Some(before) = config.before {
-                    if self.created() >= before {
-                        debug!("Skipping due to `before` filter ({before})");
-                        return true;
-                    }
+                if let Some(before) = &config.before
+                    && self.created().duration_since(before).as_secs() >= 0
+                {
+                    debug!("Skipping due to `before` filter ({before})");
+                    return true;
                 }
 
-                if let Some(after) = config.after {
-                    if self.created() <= after {
-                        debug!("Skipping due to `after` filter ({after})");
-                        return true;
-                    }
+                if let Some(after) = &config.after
+                    && self.created().duration_since(after).as_secs() <= 0
+                {
+                    debug!("Skipping due to `after` filter ({after})");
+                    return true;
                 }
             }
         }
@@ -177,59 +179,65 @@ impl Shred for Post {
 
 /// https://www.reddit.com/dev/api/#GET_user_{username}_submitted
 #[instrument(level = "info", skip_all)]
-pub async fn list(client: &Client, config: &Config) -> impl Stream<Item = Post> {
+pub async fn list(
+    client: &Client,
+    access_token: &str,
+    config: &Config,
+) -> impl Stream<Item = Post> {
     info!("Fetching posts...");
 
     let client = client.clone();
     let username = config.username.clone();
     let user_agent = config.user_agent.clone();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "Authorization",
+        format!("Bearer {access_token}").parse().unwrap(),
+    );
+    headers.insert("User-Agent", user_agent.parse().unwrap());
 
     stream! {
-    let mut last_seen = None;
+        let mut last_seen = None;
 
         loop {
-    let query_params = if let Some(last_seen) = last_seen {
-        format!("?after={last_seen}")
-    } else {
-        String::new()
-    };
+            let query_params = if let Some(last_seen) = last_seen {
+                format!("?after={last_seen}&limit=100")
+            } else {
+                "?limit=100".to_string()
+            };
 
-    let uri = format!("https://reddit.com/user/{username}/submitted.json{query_params}");
+            let uri = format!("https://oauth.reddit.com/user/{username}/submitted.json{query_params}");
 
             let res: PostRes = client
-        .get(&uri)
-        .header("User-Agent", user_agent.clone())
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+                    .get(&uri)
+                    .headers(headers.clone())
+                    .send()
+                    .await
+                    .unwrap()
+                    .json().await
+                    .unwrap();
 
-    match res {
-        PostRes::Success { data } => {
+            match res {
+                PostRes::Success { data } => {
+                    let results_len = data.children.len();
 
-    let results_len = data.children.len();
+                    debug!("Page contained {results_len} results");
 
-    debug!("Page contained {results_len} results");
+                    if results_len == 0 {
+                                break;
+                    } else {
+                                last_seen = data.children.last().map(|t| t.data.fullname());
+                    }
 
-    if results_len == 0 {
-                break;
-    } else {
-                last_seen = data.children.last().map(|t| t.data.fullname());
-    }
-
-    for comment in data.children {
-                yield comment.data;
-    }
-        }
-        PostRes::Error(e) => {
-    error!("{e:#?}");
-    break
-        }
-
-    }
-
+                    for comment in data.children {
+                                yield comment.data;
+                    }
+                }
+                PostRes::Error(e) => {
+                    error!("{e:#?}");
+                    break
+                }
+            }
         }
     }
 }

@@ -6,7 +6,7 @@ use futures_core::Stream;
 use reqwest::{Client, header::HeaderMap};
 use serde::Deserialize;
 use serde_json::Value;
-use tracing::{debug, error, info, instrument};
+use tracing::{debug, error, info, instrument, warn};
 
 use crate::{
     cli::Config,
@@ -78,7 +78,7 @@ impl Shred for SavedPost {
             .unwrap();
 
         if !res.status().is_success() {
-            error!("{:#?}", res.status());
+            error!("{:#?}", res.text().await.unwrap());
         }
 
         self.prevent_rate_limit().await;
@@ -87,23 +87,23 @@ impl Shred for SavedPost {
 
 impl SavedPost {
     fn should_skip(&self, config: &Config) -> bool {
-        if let Some(skip_post_ids) = &config.skip_post_ids {
-            if skip_post_ids.contains(&self.id) {
-                debug!("Skipping due to `skip_post_ids` filter");
-                return true;
-            }
+        if let Some(skip_post_ids) = &config.skip_post_ids
+            && skip_post_ids.contains(&self.id)
+        {
+            debug!("Skipping due to `skip_post_ids` filter");
+            return true;
         }
-        if let Some(skip_subreddits) = &config.skip_subreddits {
-            if skip_subreddits.contains(&self.subreddit) {
-                debug!("Skipping due to `skip_subreddits` filter");
-                return true;
-            }
+        if let Some(skip_subreddits) = &config.skip_subreddits
+            && skip_subreddits.contains(&self.subreddit)
+        {
+            debug!("Skipping due to `skip_subreddits` filter");
+            return true;
         }
-        if let Some(only_subreddits) = &config.only_subreddits {
-            if !only_subreddits.contains(&self.subreddit) {
-                debug!("Skipping due to `only_subreddits` filter");
-                return true;
-            }
+        if let Some(only_subreddits) = &config.only_subreddits
+            && !only_subreddits.contains(&self.subreddit)
+        {
+            debug!("Skipping due to `only_subreddits` filter");
+            return true;
         }
         false
     }
@@ -141,15 +141,32 @@ pub async fn list(
 
     let uri = format!("https://oauth.reddit.com/user/{username}/saved.json?&type=links{query_params}");
 
+    let res = client
+                .get(&uri)
+                .headers(headers.clone())
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await;
+
+    let res = match res {
+        Ok(res) => res,
+        Err(_e) => {
+            warn!("first attempt to list failed");
+
             let res: SavedPostRes = client
-        .get(&uri)
-        .headers(headers.clone())
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+                        .get(&uri)
+                        .headers(headers.clone())
+                        .send()
+                        .await
+                        .unwrap()
+                        .json()
+                        .await
+                        .unwrap();
+            res
+        }
+    };
 
     match res {
         SavedPostRes::Success { data } => {
