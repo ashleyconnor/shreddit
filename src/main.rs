@@ -158,7 +158,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
 fn init_tracing() {
     let filter = EnvFilter::try_from_default_env()
-        .or_else(|_| EnvFilter::try_new("shreddit"))
+        .or_else(|_| EnvFilter::try_new("shreddit=info"))
         .unwrap();
 
     let format = fmt::layer().with_target(false).pretty();

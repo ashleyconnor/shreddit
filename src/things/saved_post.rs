@@ -46,13 +46,13 @@ impl Api for SavedPost {
 
 #[async_trait]
 impl Shred for SavedPost {
-    #[instrument(level = "info", skip(client, access_token))]
+    #[instrument(level = "info", skip(client, access_token, config))]
     async fn delete(&self, client: &Client, access_token: &str, config: &Config) {
-        info!("Deleting...");
-
         if self.should_skip(config) {
             return;
         }
+
+        info!("Deleting...");
 
         if config.should_prevent_deletion() {
             return;

@@ -147,11 +147,15 @@ impl Post {
 
 #[async_trait]
 impl Shred for Post {
-    #[instrument(level = "info", skip(client, access_token))]
+    #[instrument(level = "info", skip(client, access_token, config))]
     async fn delete(&self, client: &Client, access_token: &str, config: &Config) {
+        if self.should_skip(config) {
+            return;
+        }
+
         info!("Deleting...");
 
-        if self.should_skip(config) || config.should_prevent_deletion() {
+        if config.should_prevent_deletion() {
             return;
         }
 
