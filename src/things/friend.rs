@@ -13,7 +13,7 @@ pub struct Friend {
 
 #[async_trait]
 impl Shred for Friend {
-    #[instrument(level = "info", skip(client, access_token, config))]
+    #[instrument(level = "info", skip(client, access_token))]
     async fn delete(&self, client: &Client, access_token: &str, config: &Config) {
         info!("Deleting...");
 

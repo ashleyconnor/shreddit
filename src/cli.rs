@@ -18,7 +18,7 @@ fn parse_relative(input: &str) -> Result<Zoned, String> {
     Ok(datetime)
 }
 
-#[derive(Debug, Parser)]
+#[derive(Parser)]
 #[clap(author, version, about)]
 pub struct Config {
     /// Your Reddit username.
@@ -100,6 +100,32 @@ pub struct Config {
         conflicts_with = "skip_subreddits"
     )]
     pub only_subreddits: Option<SubredditSet>,
+}
+
+/// Manual `Debug` so the config can be logged without leaking secrets.
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        const REDACTED: &str = "<redacted>";
+        f.debug_struct("Config")
+            .field("username", &self.username)
+            .field("password", &REDACTED)
+            .field("client_id", &REDACTED)
+            .field("client_secret", &REDACTED)
+            .field("dry_run", &self.dry_run)
+            .field("thing_types", &self.thing_types)
+            .field("before", &self.before)
+            .field("after", &self.after)
+            .field("max_score", &self.max_score)
+            .field("replacement_comment", &self.replacement_comment)
+            .field("user_agent", &self.user_agent)
+            .field("gdpr_export_dir", &self.gdpr_export_dir)
+            .field("edit_only", &self.edit_only)
+            .field("skip_subreddits", &self.skip_subreddits)
+            .field("skip_comment_ids", &self.skip_comment_ids)
+            .field("skip_post_ids", &self.skip_post_ids)
+            .field("only_subreddits", &self.only_subreddits)
+            .finish()
+    }
 }
 
 impl Config {

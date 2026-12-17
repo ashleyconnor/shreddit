@@ -52,7 +52,7 @@ impl Gdpr for Comment {
 
 #[async_trait]
 impl Shred for Comment {
-    #[instrument(level = "info", skip(client, access_token, config))]
+    #[instrument(level = "info", skip(client, access_token))]
     async fn delete(&self, client: &Client, access_token: &str, config: &Config) {
         if self.should_skip(config) {
             return;
@@ -86,7 +86,7 @@ impl Shred for Comment {
         self.prevent_rate_limit().await;
     }
 
-    #[instrument(level = "debug", skip(client, access_token, config))]
+    #[instrument(level = "debug", skip(client, access_token))]
     async fn edit(&self, client: &Client, access_token: &str, config: &Config) {
         #[allow(unused)]
         #[derive(Debug, Deserialize)]
